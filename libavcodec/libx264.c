@@ -40,6 +40,11 @@
 #include "golomb.h"
 
 #include <x264.h>
+
+#ifndef X264_HAVE_PAFF
+#define X264_HAVE_PAFF 0
+#endif
+
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
@@ -113,6 +118,7 @@ typedef struct X264Context {
     int scenechange_threshold;
     int noise_reduction;
     int udu_sei;
+    int paff;
 
     AVDictionary *x264_params;
 
@@ -247,8 +253,12 @@ static void reconfig_encoder_from_frame(AVCodecContext *ctx, const AVFrame *fram
     reconfig_encoder(ctx);
 
     if (x4->avcintra_class < 0) {
-        if (x4->params.b_interlaced && x4->params.b_tff != !!(frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST)) {
-
+#if X264_HAVE_PAFF
+        int interlaced = x4->params.b_interlaced || x4->params.b_paff;
+#else
+        int interlaced = x4->params.b_interlaced;
+#endif
+        if (interlaced && x4->params.b_tff != !!(frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST)) {
             x4->params.b_tff = !!(frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST);
             x264_encoder_reconfig(x4->enc, &x4->params);
         }
@@ -1345,9 +1355,20 @@ static av_cold int X264_init(AVCodecContext *avctx)
 
     x4->params.i_threads      = avctx->thread_count;
     if (avctx->thread_type)
-        x4->params.b_sliced_threads = avctx->thread_type == FF_THREAD_SLICE;
+        x4->params.b_sliced_threads = avctx->thread_type == FF_THREAD_SLICE && !x4->paff;
 
     x4->params.b_interlaced   = avctx->flags & AV_CODEC_FLAG_INTERLACED_DCT;
+
+    if (x4->paff) {
+#if X264_HAVE_PAFF
+        x4->params.b_paff       = 1;
+        x4->params.b_interlaced = 0; /* PAFF and MBAFF are mutually exclusive */
+#else
+        av_log(avctx, AV_LOG_ERROR,
+               "PAFF requires x264 with field-picture support (X264_HAVE_PAFF)\n");
+        return AVERROR(ENOSYS);
+#endif
+    }
 
     x4->params.b_open_gop     = !(avctx->flags & AV_CODEC_FLAG_CLOSED_GOP);
 
@@ -1592,6 +1613,7 @@ static const AVOption options[] = {
     { "sc_threshold", "Scene change threshold",                           OFFSET(scenechange_threshold), AV_OPT_TYPE_INT, { .i64 = -1 }, INT_MIN, INT_MAX, VE },
     { "noise_reduction", "Noise reduction",                               OFFSET(noise_reduction), AV_OPT_TYPE_INT, { .i64 = -1 }, INT_MIN, INT_MAX, VE },
     { "udu_sei",      "Use user data unregistered SEI if available",      OFFSET(udu_sei),  AV_OPT_TYPE_BOOL,   { .i64 = 0 }, 0, 1, VE },
+    { "paff",         "Enable PAFF (field-picture) interlaced coding instead of MBAFF", OFFSET(paff), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, VE },
     { "x264-params",  "Override the x264 configuration using a :-separated list of key=value parameters", OFFSET(x264_params), AV_OPT_TYPE_DICT, { 0 }, 0, 0, VE },
     { "mb_info",      "Set mb_info data through AVSideData, only useful when used from the API", OFFSET(mb_info), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, VE },
     { NULL },

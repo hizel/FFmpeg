@@ -2873,6 +2873,13 @@ Enable calculation and printing SSIM stats after the encoding.
 Enable the use of Periodic Intra Refresh instead of IDR frames when set
 to 1.
 
+@item paff (@emph{paff})
+Enable PAFF field-picture interlaced coding: every frame is coded as a
+complementary field pair (two field pictures), instead of MBAFF
+(@option{-flags +ildct}).  Field order is taken from the input frames.
+Requires an x264 build with field-picture support
+(@code{X264_HAVE_PAFF}).
+
 @item avcintra-class (@emph{class})
 Configure the encoder to generate AVC-Intra.
 Valid values are 50, 100 and 200
